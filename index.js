@@ -3,9 +3,10 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { connectToMongoDB } from "./config/db.js";
+import equipmentRoutes from "./routers/equipmentRoutes.js";
 
 const app = express();
-
+app.use("/equipment", equipmentRoutes);
 app.use(cors());
 app.use(express.json());
 

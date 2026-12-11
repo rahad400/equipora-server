@@ -1,5 +1,6 @@
+import { getDatabase } from "../config/db.js";
 
-export const getEquipmentCollection = async () => {
-  const db = getDatabase();
+export const getEquipmentCollection =  () => {
+  const db =  getDatabase();
   return db.collection("equipment");
 }
