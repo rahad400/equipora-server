@@ -8,16 +8,24 @@ const client = new MongoClient(
   `mongodb+srv://${username}:${password}@cluster0.u23ovjm.mongodb.net/`
 );
 
-export async function connectToMongoDB() {
+let database;
+
+export  const connectToMongoDB = async () => {
   try {
     await client.connect();
-
+    database = client.db("equipora");
     console.log("You successfully connected to MongoDB!");
 
-    return client;
+    return database;
   } catch (err) {
     console.error("MongoDB connection failed:", err);
     throw err;
   }
 }
 
+ export const getDatabase = () => {
+    if(!database) {
+        throw new Error("Database connection is not established. Call connectToMongoDB first.");
+    }
+    return database;
+}
