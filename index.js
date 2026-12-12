@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 
 import express from "express";
@@ -18,7 +17,6 @@ app.use("/equipment", equipmentRoutes);
 
 // Owner equipment routes
 app.use("/owner/create/equipment", ownerEquipmentRoutes);
-
 const port = process.env.PORT || 8000;
 
 app.get("/", (req, res) => {
