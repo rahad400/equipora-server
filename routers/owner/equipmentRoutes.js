@@ -1,5 +1,6 @@
-import express from 'express';
-import {createEquipment} from '../../controllers/owner/equipmentController.js';
+import express from "express";
+import { createOwnerEquipment } from "../../controllers/owner/equipmentController.js";
 
 const router = express.Router();
-router.post('/', createEquipment);
+router.post("/", createOwnerEquipment);
+export default router;

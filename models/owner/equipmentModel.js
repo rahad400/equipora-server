@@ -1,6 +1,6 @@
-import { getDatabase } from "../../config/database.js";
+import { getDatabase } from "../../config/db.js";
 
-export const getEquipmentCollection = () => {
+export const getOwnerEquipmentCollection = () => {
   const db = getDatabase();
   return db.collection("equipment");
 };

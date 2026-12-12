@@ -2,14 +2,17 @@ import { getOwnerEquipmentCollection } from "../../models/owner/equipmentModel.j
 
 export const createOwnerEquipment = async (req, res) => {
   try {
-    // Implementation for creating owner's equipment
-    const equipmentData = req.body; // Assuming the request body contains necessary data
-    const equipmentCollection = await getOwnerEquipmentCollection();
+    const equipmentData = req.body;
+
+    const equipmentCollection = getOwnerEquipmentCollection();
+
     const newEquipment = {
       ...equipmentData,
       createdAt: new Date(),
     };
+
     const result = await equipmentCollection.insertOne(newEquipment);
+
     res.status(201).json({
       success: true,
       message: "Owner's equipment created successfully",
@@ -19,7 +22,11 @@ export const createOwnerEquipment = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Error occurred while creating owner's equipment:", error);
-    res.status(500).json({ success: false, error: "Internal Server Error" });
+    console.error("Error creating owner's equipment:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Internal Server Error",
+    });
   }
 };

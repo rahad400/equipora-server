@@ -1,16 +1,23 @@
+
 import "dotenv/config";
 
 import express from "express";
 import cors from "cors";
 import { connectToMongoDB } from "./config/db.js";
+
 import equipmentRoutes from "./routers/equipmentRoutes.js";
+import ownerEquipmentRoutes from "./routers/owner/equipmentRoutes.js";
 
 const app = express();
 
-app.use("/equipment", equipmentRoutes);
-app.use('/owner/create', equipmentRoutes);
 app.use(cors());
 app.use(express.json());
+
+// Public equipment routes
+app.use("/equipment", equipmentRoutes);
+
+// Owner equipment routes
+app.use("/owner/create/equipment", ownerEquipmentRoutes);
 
 const port = process.env.PORT || 8000;
 
