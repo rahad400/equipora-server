@@ -12,8 +12,13 @@ const escapeRegex = (value) => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
-// Get all equipment from the database with optional search
-export const getAllEquipmentCollection = async (search = "") => {
+// Get all equipment with search, filters, and sorting
+export const getAllEquipmentCollection = async (
+  search = "",
+  category = "all",
+  availability = "all",
+  sort = "newest",
+) => {
   const equipmentCollection = getOwnerEquipmentCollection();
 
   const query = {};
@@ -30,8 +35,38 @@ export const getAllEquipmentCollection = async (search = "") => {
     ];
   }
 
-  return await equipmentCollection
-    .find(query)
-    .sort({ createdAt: -1 })
-    .toArray();
+  // Filter equipment by category
+  if (category && category !== "all") {
+    query.category = category;
+  }
+
+  // Filter equipment by availability
+  if (availability && availability !== "all") {
+    query.availability = {
+      $regex: `^${escapeRegex(availability)}$`,
+      $options: "i",
+    };
+  }
+
+  // Set sorting option
+  let sortOption = { createdAt: -1 };
+
+  switch (sort) {
+    case "oldest":
+      sortOption = { createdAt: 1 };
+      break;
+
+    case "price-asc":
+      sortOption = { price: 1 };
+      break;
+
+    case "price-desc":
+      sortOption = { price: -1 };
+      break;
+
+    default:
+      sortOption = { createdAt: -1 };
+  }
+
+  return await equipmentCollection.find(query).sort(sortOption).toArray();
 };
