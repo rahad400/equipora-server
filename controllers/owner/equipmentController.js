@@ -3,6 +3,7 @@ import {
   getOwnerEquipmentCollection,
 } from "../../models/owner/equipmentModel.js";
 
+// Create new equipment
 export const createOwnerEquipment = async (req, res) => {
   try {
     const equipmentData = req.body;
@@ -34,18 +35,35 @@ export const createOwnerEquipment = async (req, res) => {
   }
 };
 
-// Get all owner's equipment
-
+// Get all owner's equipment with search and filters
 export const getOwnerEquipment = async (req, res) => {
   try {
-    const equipment = await getAllEquipmentCollection();
+    const {
+      search = "",
+      category = "all",
+      availability = "all",
+      sort = "newest",
+    } = req.query;
+
+    // Get equipment using search, filters, and sorting
+    const equipment = await getAllEquipmentCollection(
+      search,
+      category,
+      availability,
+      sort,
+    );
+
     res.status(200).json({
       success: true,
       message: "Owner's equipment fetched successfully",
       data: equipment,
     });
   } catch (error) {
-    console.log("Error fetching owner's equipment:", error);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    console.error("Error fetching owner's equipment:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Internal Server Error",
+    });
   }
 };
