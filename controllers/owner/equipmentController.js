@@ -1,6 +1,7 @@
 import {
   getAllEquipmentCollection,
   getOwnerEquipmentCollection,
+  getEquipmentByOwnerId,
 } from "../../models/owner/equipmentModel.js";
 
 // Create new equipment
@@ -17,7 +18,7 @@ export const createOwnerEquipment = async (req, res) => {
 
     const result = await equipmentCollection.insertOne(newEquipment);
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Owner's equipment created successfully",
       data: {
@@ -28,14 +29,14 @@ export const createOwnerEquipment = async (req, res) => {
   } catch (error) {
     console.error("Error creating owner's equipment:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Internal Server Error",
     });
   }
 };
 
-// Get all owner's equipment with search and filters
+// Get all equipment with search and filters
 export const getOwnerEquipment = async (req, res) => {
   try {
     const {
@@ -45,7 +46,6 @@ export const getOwnerEquipment = async (req, res) => {
       sort = "newest",
     } = req.query;
 
-    // Get equipment using search, filters, and sorting
     const equipment = await getAllEquipmentCollection(
       search,
       category,
@@ -53,15 +53,44 @@ export const getOwnerEquipment = async (req, res) => {
       sort,
     );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: "Owner's equipment fetched successfully",
+      message: "Equipment fetched successfully",
       data: equipment,
     });
   } catch (error) {
-    console.error("Error fetching owner's equipment:", error);
+    console.error("Error fetching equipment:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
+      success: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+// Get equipment posted by a specific owner
+export const getMyEquipment = async (req, res) => {
+  try {
+    const { ownerId } = req.params;
+
+    if (!ownerId) {
+      return res.status(400).json({
+        success: false,
+        message: "Owner ID is required",
+      });
+    }
+
+    const equipment = await getEquipmentByOwnerId(ownerId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Owner equipment fetched successfully",
+      data: equipment,
+    });
+  } catch (error) {
+    console.error("Error fetching owner equipment:", error);
+
+    return res.status(500).json({
       success: false,
       message: "Internal Server Error",
     });

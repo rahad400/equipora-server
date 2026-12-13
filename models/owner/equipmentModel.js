@@ -70,3 +70,15 @@ export const getAllEquipmentCollection = async (
 
   return await equipmentCollection.find(query).sort(sortOption).toArray();
 };
+
+
+
+// Get all equipment posted by a specific owner
+export const getEquipmentByOwnerId = async (ownerId) => {
+  const equipmentCollection = getOwnerEquipmentCollection();
+
+  return await equipmentCollection
+    .find({ ownerId })
+    .sort({ createdAt: -1 })
+    .toArray();
+};
