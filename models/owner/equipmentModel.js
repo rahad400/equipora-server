@@ -1,3 +1,4 @@
+import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/db.js";
 
 // Get the equipment collection from MongoDB
@@ -12,17 +13,16 @@ const escapeRegex = (value) => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
-// Get all equipment with search, filters, and sorting
-export const getAllEquipmentCollection = async (
+// Build MongoDB query and sort options for equipment listings
+const buildEquipmentQueryAndSort = ({
+  baseQuery = {},
   search = "",
   category = "all",
   availability = "all",
   sort = "newest",
-) => {
-  const equipmentCollection = getOwnerEquipmentCollection();
-
-  const query = {};
-  const searchValue = search.trim();
+}) => {
+  const query = { ...baseQuery };
+  const searchValue = typeof search === "string" ? search.trim() : "";
 
   // Search equipment by name, brand, or model
   if (searchValue) {
@@ -68,17 +68,82 @@ export const getAllEquipmentCollection = async (
       sortOption = { createdAt: -1 };
   }
 
+  return { query, sortOption };
+};
+
+// Get all equipment with search, filters, and sorting
+export const getAllEquipmentCollection = async (
+  search = "",
+  category = "all",
+  availability = "all",
+  sort = "newest",
+) => {
+  const equipmentCollection = getOwnerEquipmentCollection();
+
+  const { query, sortOption } = buildEquipmentQueryAndSort({
+    search,
+    category,
+    availability,
+    sort,
+  });
+
   return await equipmentCollection.find(query).sort(sortOption).toArray();
 };
 
-
-
 // Get all equipment posted by a specific owner
-export const getEquipmentByOwnerId = async (ownerId) => {
+export const getEquipmentByOwnerId = async (
+  ownerId,
+  search = "",
+  category = "all",
+  availability = "all",
+  sort = "newest",
+) => {
   const equipmentCollection = getOwnerEquipmentCollection();
 
-  return await equipmentCollection
-    .find({ ownerId })
-    .sort({ createdAt: -1 })
-    .toArray();
+  const { query, sortOption } = buildEquipmentQueryAndSort({
+    baseQuery: { ownerId },
+    search,
+    category,
+    availability,
+    sort,
+  });
+
+  return await equipmentCollection.find(query).sort(sortOption).toArray();
+};
+
+// Check if an ID is a valid MongoDB ObjectId
+export const isValidEquipmentId = (equipmentId) => {
+  return ObjectId.isValid(equipmentId);
+};
+
+// Get a single equipment item belonging to a specific owner
+export const getOwnerEquipmentById = async (equipmentId, ownerId) => {
+  const equipmentCollection = getOwnerEquipmentCollection();
+
+  return await equipmentCollection.findOne({
+    _id: new ObjectId(equipmentId),
+    ownerId,
+  });
+};
+
+// Update equipment belonging to a specific owner
+export const updateOwnerEquipmentById = async (
+  equipmentId,
+  ownerId,
+  updateData,
+) => {
+  const equipmentCollection = getOwnerEquipmentCollection();
+
+  return await equipmentCollection.updateOne(
+    {
+      _id: new ObjectId(equipmentId),
+      ownerId,
+    },
+    {
+      $set: {
+        ...updateData,
+        updatedAt: new Date(),
+      },
+    },
+  );
 };
