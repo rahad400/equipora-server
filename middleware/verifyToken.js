@@ -1,10 +1,28 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-const BETTER_AUTH_URL = process.env.BETTER_AUTH_URL;
+let jwks;
+let jwksUrl = "";
 
-const JWKS = createRemoteJWKSet(
-  new URL(`${BETTER_AUTH_URL}/api/auth/jwks`),
-);
+const getAuthUrl = () => {
+  const authUrl = process.env.BETTER_AUTH_URL?.trim().replace(/\/$/, "");
+
+  if (!authUrl) {
+    throw new Error("Missing BETTER_AUTH_URL environment variable.");
+  }
+
+  return authUrl;
+};
+
+const getJwks = () => {
+  const authUrl = getAuthUrl();
+
+  if (!jwks || jwksUrl !== authUrl) {
+    jwksUrl = authUrl;
+    jwks = createRemoteJWKSet(new URL(`${authUrl}/api/auth/jwks`));
+  }
+
+  return jwks;
+};
 
 const verifyToken = async (req, res, next) => {
   try {
@@ -18,10 +36,11 @@ const verifyToken = async (req, res, next) => {
     }
 
     const token = authorization.split(" ")[1];
+    const authUrl = getAuthUrl();
 
-    const { payload } = await jwtVerify(token, JWKS, {
-      issuer: BETTER_AUTH_URL,
-      audience: BETTER_AUTH_URL,
+    const { payload } = await jwtVerify(token, getJwks(), {
+      issuer: authUrl,
+      audience: authUrl,
     });
 
     if (!payload.sub) {
@@ -31,8 +50,16 @@ const verifyToken = async (req, res, next) => {
       });
     }
 
+    // Role comes from the signed token, not from the request body.
+    const payloadRole = typeof payload.role === "string" ? payload.role : "";
+    const role =
+      payloadRole === "owner" || payloadRole === "admin"
+        ? payloadRole
+        : "customer";
+
     req.user = {
       id: payload.sub,
+      role,
     };
 
     next();
@@ -44,6 +71,17 @@ const verifyToken = async (req, res, next) => {
       message: "Invalid or expired token.",
     });
   }
+};
+
+export const requireOwner = (req, res, next) => {
+  if (req.user?.role !== "owner") {
+    return res.status(403).json({
+      success: false,
+      message: "Only equipment owners can do this.",
+    });
+  }
+
+  next();
 };
 
 export default verifyToken;

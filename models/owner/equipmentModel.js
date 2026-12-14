@@ -111,9 +111,21 @@ export const getEquipmentByOwnerId = async (
   return await equipmentCollection.find(query).sort(sortOption).toArray();
 };
 
-// Check if an ID is a valid MongoDB ObjectId
+// A real MongoDB id is exactly 24 hex characters.
+// ObjectId.isValid() also accepts some other strings, so do not use it alone.
 export const isValidEquipmentId = (equipmentId) => {
-  return ObjectId.isValid(equipmentId);
+  return (
+    typeof equipmentId === "string" && /^[a-fA-F0-9]{24}$/.test(equipmentId)
+  );
+};
+
+// Get a single public equipment item by id
+export const getPublicEquipmentById = async (equipmentId) => {
+  const equipmentCollection = getOwnerEquipmentCollection();
+
+  return await equipmentCollection.findOne({
+    _id: new ObjectId(equipmentId),
+  });
 };
 
 // Get a single equipment item belonging to a specific owner
@@ -146,4 +158,17 @@ export const updateOwnerEquipmentById = async (
       },
     },
   );
+};
+
+// Delete equipment belonging to a specific owner
+export const deleteOwnerEquipmentById = async (
+  equipmentId,
+  ownerId
+) => {
+  const equipmentCollection = getOwnerEquipmentCollection();
+
+  return await equipmentCollection.deleteOne({
+    _id: new ObjectId(equipmentId),
+    ownerId,
+  });
 };

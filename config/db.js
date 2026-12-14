@@ -1,19 +1,41 @@
 import { MongoClient } from "mongodb";
-const username = encodeURIComponent(process.env.MONGODB_USR);
-const password = encodeURIComponent(process.env.MONGODB_PWD);
-if (!username || !password) {
-  throw new Error("MongoDB username or password is not defined in environment variables.");
-}
-const client = new MongoClient(
-  `mongodb+srv://${username}:${password}@cluster0.u23ovjm.mongodb.net/`
-);
 
+let client;
 let database;
 
-export  const connectToMongoDB = async () => {
+// Build MongoDB connection string from environment variables
+const getMongoConnectionUri = () => {
+  if (process.env.MONGODB_URI && process.env.MONGODB_URI.trim()) {
+    return process.env.MONGODB_URI.trim();
+  }
+
+  const rawUsername = process.env.MONGODB_USR?.trim();
+  const rawPassword = process.env.MONGODB_PWD?.trim();
+  const host = process.env.MONGODB_HOST?.trim() || "cluster0.u23ovjm.mongodb.net";
+
+  if (!rawUsername || !rawPassword) {
+    throw new Error(
+      "MongoDB credentials are missing. Set MONGODB_URI, or both MONGODB_USR and MONGODB_PWD."
+    );
+  }
+
+  const username = encodeURIComponent(rawUsername);
+  const password = encodeURIComponent(rawPassword);
+
+  return `mongodb+srv://${username}:${password}@${host}/`;
+};
+
+export const connectToMongoDB = async () => {
   try {
+    if (database) {
+      return database;
+    }
+
+    const mongoUri = getMongoConnectionUri();
+    client = new MongoClient(mongoUri);
+
     await client.connect();
-    database = client.db("equipora");
+    database = client.db(process.env.MONGODB_DB_NAME || "equipora");
     console.log("You successfully connected to MongoDB!");
 
     return database;
@@ -21,11 +43,13 @@ export  const connectToMongoDB = async () => {
     console.error("MongoDB connection failed:", err);
     throw err;
   }
-}
+};
 
- export const getDatabase = () => {
-    if(!database) {
-        throw new Error("Database connection is not established. Call connectToMongoDB first.");
-    }
-    return database;
-}
+export const getDatabase = () => {
+  if (!database) {
+    throw new Error(
+      "Database connection is not established. Call connectToMongoDB first."
+    );
+  }
+  return database;
+};
