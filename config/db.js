@@ -46,6 +46,18 @@ export const connectToMongoDB = async () => {
         maxIdleTimeMS: 10000,
       });
 
+      // If this connection ever closes (Atlas failover, idle drop),
+      // forget the cached database so the next request reconnects
+      // instead of failing on a dead connection forever.
+      const connectedClient = client;
+      connectedClient.once("close", () => {
+        if (client === connectedClient) {
+          client = null;
+          database = null;
+          connectionPromise = null;
+        }
+      });
+
       await client.connect();
       database = client.db(process.env.MONGODB_DB_NAME || "equipora");
       console.log("You successfully connected to MongoDB!");
