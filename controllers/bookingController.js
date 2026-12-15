@@ -1,11 +1,20 @@
 import { getPublicEquipmentById } from "../models/owner/equipmentModel.js";
 import {
   createBookingRecord,
+  enrichBookingsWithImage,
+  getBookingById,
+  getBookingCollection,
   getOverlappingBookedQuantity,
   isObjectIdString,
   toPublicBooking,
 } from "../models/bookingModel.js";
 import { calculateRentalTotal, getRentalType } from "../utils/rentalPricing.js";
+import {
+  createCheckoutSession,
+  getStripe,
+  isStripeConfigured,
+  markBookingPaid,
+} from "../utils/stripePayments.js";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -26,8 +35,15 @@ const isDateOnly = (value) => {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 };
 
+// "Today" in Bangladesh time, so a booking for today is not rejected in
+// the early morning when UTC is still on the previous day.
 const getTodayDate = () => {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 };
 
 const readQuantity = (value) => {
@@ -46,18 +62,6 @@ const isEquipmentAvailable = (availability) => {
 
 export const createBooking = async (req, res) => {
   try {
-    if (req.user?.role !== "customer") {
-      const message =
-        req.user?.role === "admin"
-          ? "Admins cannot book or rent equipment."
-          : "Owners cannot book or rent equipment.";
-
-      return res.status(403).json({
-        success: false,
-        message,
-      });
-    }
-
     const equipmentId = cleanText(req.body?.equipmentId);
     const startDate = cleanText(req.body?.startDate);
     const endDate = cleanText(req.body?.endDate);
@@ -125,6 +129,7 @@ export const createBooking = async (req, res) => {
       });
     }
 
+    // Only approved (or legacy no-status) equipment can be booked.
     const equipment = await getPublicEquipmentById(equipmentId);
 
     if (!equipment) {
@@ -204,18 +209,223 @@ export const createBooking = async (req, res) => {
       createdAt: new Date(),
     });
 
-    return res.status(201).json({
-      success: true,
-      message:
-        "Booking saved with pending payment. Stripe checkout is not connected yet.",
-      data: toPublicBooking(booking),
-    });
+    // The booking is saved either way; Stripe checkout is attached when
+    // configured. A Stripe failure must not lose the booking.
+    if (!isStripeConfigured()) {
+      return res.status(201).json({
+        success: true,
+        message:
+          "Booking saved with pending payment. Stripe is not configured on the server yet, so online payment is unavailable.",
+        data: {
+          ...toPublicBooking(booking),
+          checkoutUrl: null,
+          stripeConfigured: false,
+        },
+      });
+    }
+
+    try {
+      const session = await createCheckoutSession(booking);
+
+      return res.status(201).json({
+        success: true,
+        message: "Booking created. Redirecting to Stripe checkout.",
+        data: {
+          ...toPublicBooking(booking),
+          checkoutUrl: session.url,
+          stripeConfigured: true,
+        },
+      });
+    } catch (stripeError) {
+      console.error("Stripe checkout session failed:", stripeError.message);
+
+      return res.status(201).json({
+        success: true,
+        message:
+          "Booking saved with pending payment, but Stripe checkout could not be started. Please try paying again from My Rentals.",
+        data: {
+          ...toPublicBooking(booking),
+          checkoutUrl: null,
+          stripeConfigured: true,
+        },
+      });
+    }
   } catch (error) {
     console.error("Error creating booking:", error);
 
     return res.status(500).json({
       success: false,
       message: "Internal Server Error",
+    });
+  }
+};
+
+// GET /bookings/my — the logged-in customer's rentals, newest first.
+export const getMyBookings = async (req, res) => {
+  try {
+    const bookings = await getBookingCollection()
+      .find({ customerId: req.user.id })
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    const enriched = await enrichBookingsWithImage(bookings);
+
+    return res.status(200).json({
+      success: true,
+      message: "My rentals fetched successfully.",
+      data: enriched.map(toPublicBooking),
+    });
+  } catch (error) {
+    console.error("Error fetching my bookings:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+// GET /bookings/owner — rentals of the logged-in owner's equipment.
+export const getOwnerBookings = async (req, res) => {
+  try {
+    const bookings = await getBookingCollection()
+      .find({ ownerId: req.user.id })
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    const enriched = await enrichBookingsWithImage(bookings);
+
+    return res.status(200).json({
+      success: true,
+      message: "Owner rentals fetched successfully.",
+      data: enriched.map(toPublicBooking),
+    });
+  } catch (error) {
+    console.error("Error fetching owner bookings:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+// POST /bookings/:id/checkout — start Stripe checkout again for an unpaid
+// booking that belongs to the logged-in customer.
+export const createBookingCheckout = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!isObjectIdString(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID.",
+      });
+    }
+
+    const booking = await getBookingById(id);
+
+    if (!booking || booking.customerId !== req.user.id) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found.",
+      });
+    }
+
+    if (booking.paymentStatus === "paid") {
+      return res.status(400).json({
+        success: false,
+        message: "This booking has already been paid.",
+      });
+    }
+
+    if (!isStripeConfigured()) {
+      return res.status(400).json({
+        success: false,
+        message: "Stripe is not configured on the server yet.",
+      });
+    }
+
+    const session = await createCheckoutSession(booking);
+
+    return res.status(200).json({
+      success: true,
+      message: "Stripe checkout session created.",
+      data: { checkoutUrl: session.url },
+    });
+  } catch (error) {
+    console.error("Error creating checkout session:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to start Stripe checkout.",
+    });
+  }
+};
+
+// POST /bookings/verify-payment — called from the payment success page.
+// Confirms the Stripe session really belongs to this customer and is paid,
+// then updates the booking and records the transaction.
+export const verifyBookingPayment = async (req, res) => {
+  try {
+    const sessionId = cleanText(req.body?.sessionId);
+
+    if (!sessionId) {
+      return res.status(400).json({
+        success: false,
+        message: "Stripe session ID is required.",
+      });
+    }
+
+    if (!isStripeConfigured()) {
+      return res.status(400).json({
+        success: false,
+        message: "Stripe is not configured on the server yet.",
+      });
+    }
+
+    const session = await getStripe().checkout.sessions.retrieve(sessionId);
+
+    const bookingId =
+      session.metadata?.bookingId || session.client_reference_id || "";
+
+    if (!isObjectIdString(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "This payment session is not linked to a booking.",
+      });
+    }
+
+    const booking = await getBookingById(bookingId);
+
+    if (!booking || booking.customerId !== req.user.id) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found for this payment.",
+      });
+    }
+
+    if (session.payment_status !== "paid") {
+      return res.status(400).json({
+        success: false,
+        message: "Payment has not been completed yet.",
+        data: toPublicBooking(booking),
+      });
+    }
+
+    const updatedBooking = await markBookingPaid(bookingId, session);
+
+    return res.status(200).json({
+      success: true,
+      message: "Payment verified. Your booking is confirmed.",
+      data: toPublicBooking(updatedBooking),
+    });
+  } catch (error) {
+    console.error("Error verifying payment:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to verify payment.",
     });
   }
 };

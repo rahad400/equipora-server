@@ -6,7 +6,11 @@ import { connectToMongoDB } from "./config/db.js";
 
 import equipmentRoutes from "./routers/equipmentRoutes.js";
 import ownerEquipmentRoutes from "./routers/owner/equipmentRoutes.js";
+import ownerRoutes from "./routers/ownerRoutes.js";
 import bookingRoutes from "./routers/bookingRoutes.js";
+import favoriteRoutes from "./routers/favoriteRoutes.js";
+import adminRoutes from "./routers/adminRoutes.js";
+import { stripeWebhook } from "./controllers/paymentController.js";
 
 const app = express();
 const port = process.env.PORT || 8000;
@@ -48,6 +52,10 @@ const getAllowedOrigins = () => {
     origins.add(process.env.BETTER_AUTH_URL.trim().replace(/\/$/, ""));
   }
 
+  if (process.env.CLIENT_URL) {
+    origins.add(process.env.CLIENT_URL.trim().replace(/\/$/, ""));
+  }
+
   if (process.env.NODE_ENV !== "production") {
     origins.add("http://localhost:3000");
   }
@@ -78,9 +86,18 @@ app.use(
   })
 );
 
+// Stripe webhook needs the raw body for signature verification, so it is
+// registered before the JSON body parser. The handler connects to the
+// database itself, after checking the webhook is configured.
+app.post(
+  "/payments/webhook",
+  express.raw({ type: "application/json" }),
+  stripeWebhook
+);
+
 app.use(express.json({ limit: "1mb" }));
 
-// Health check route
+// Health check route (does not need the database)
 app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
@@ -88,14 +105,44 @@ app.get("/", (req, res) => {
   });
 });
 
+// Make sure MongoDB is connected before any API route runs. On Vercel
+// there is no startup phase, so the first request connects (cached after).
+async function ensureDatabaseConnection(req, res, next) {
+  try {
+    await connectToMongoDB();
+    next();
+  } catch (error) {
+    console.error("Database connection failed:", error.message);
+    return res.status(503).json({
+      success: false,
+      message: "Database is unavailable. Please try again shortly.",
+    });
+  }
+}
+
+// Only API routes need the database; health and unknown routes do not.
+app.use(
+  ["/equipment", "/owner", "/bookings", "/favorites", "/admin"],
+  ensureDatabaseConnection
+);
+
 // Public equipment routes
 app.use("/equipment", equipmentRoutes);
 
 // Owner equipment routes
 app.use("/owner/create/equipment", ownerEquipmentRoutes);
 
+// Owner analytics
+app.use("/owner", ownerRoutes);
+
 // Customer booking routes
 app.use("/bookings", bookingRoutes);
+
+// Customer favorites
+app.use("/favorites", favoriteRoutes);
+
+// Admin routes
+app.use("/admin", adminRoutes);
 
 // 404 handler for unknown routes
 app.use((req, res) => {
@@ -115,6 +162,14 @@ app.use((err, req, res, next) => {
     return res.status(403).json({
       success: false,
       message: err.message,
+    });
+  }
+
+  // Malformed JSON body from the client is a 400, not a server error.
+  if (err.type === "entity.parse.failed" || err instanceof SyntaxError) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid JSON in request body.",
     });
   }
 
@@ -140,4 +195,10 @@ const startServer = async () => {
   }
 };
 
-startServer();
+// On Vercel the app is exported as a serverless handler instead of
+// listening on a port. Locally the server starts as before.
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;

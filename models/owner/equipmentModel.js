@@ -13,40 +13,104 @@ const escapeRegex = (value) => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
-// Build MongoDB query and sort options for equipment listings
+// Only approved equipment is public. Older documents created before the
+// approval flow have no status field; they stay visible so live data is
+// not hidden.
+export const approvedEquipmentQuery = {
+  $or: [{ status: "approved" }, { status: { $exists: false } }, { status: null }],
+};
+
+export const isApprovedEquipment = (equipment) => {
+  return !equipment?.status || equipment.status === "approved";
+};
+
+// Build MongoDB query and sort options for equipment listings.
+// All filter values must already be plain strings/numbers (the controllers
+// sanitize query params), never objects from the request.
 const buildEquipmentQueryAndSort = ({
-  baseQuery = {},
+  baseQuery = null,
   search = "",
   category = "all",
   availability = "all",
+  rentalType = "all",
+  minPrice = null,
+  maxPrice = null,
   sort = "newest",
 }) => {
-  const query = { ...baseQuery };
+  const conditions = [];
+
+  if (baseQuery) {
+    conditions.push(baseQuery);
+  }
+
   const searchValue = typeof search === "string" ? search.trim() : "";
 
-  // Search equipment by name, brand, or model
+  // Search equipment by name, location, category, brand, or model
   if (searchValue) {
     const searchRegex = escapeRegex(searchValue);
 
-    query.$or = [
-      { name: { $regex: searchRegex, $options: "i" } },
-      { brand: { $regex: searchRegex, $options: "i" } },
-      { model: { $regex: searchRegex, $options: "i" } },
-    ];
+    conditions.push({
+      $or: [
+        { name: { $regex: searchRegex, $options: "i" } },
+        { location: { $regex: searchRegex, $options: "i" } },
+        { category: { $regex: searchRegex, $options: "i" } },
+        { brand: { $regex: searchRegex, $options: "i" } },
+        { model: { $regex: searchRegex, $options: "i" } },
+      ],
+    });
   }
 
   // Filter equipment by category
   if (category && category !== "all") {
-    query.category = category;
+    conditions.push({ category });
   }
 
   // Filter equipment by availability
   if (availability && availability !== "all") {
-    query.availability = {
-      $regex: `^${escapeRegex(availability)}$`,
+    conditions.push({
+      availability: {
+        $regex: `^${escapeRegex(availability)}$`,
+        $options: "i",
+      },
+    });
+  }
+
+  // Filter by rental type. Legacy documents without a rentalType are
+  // treated as "daily" everywhere else, so match them for daily too.
+  if (rentalType && rentalType !== "all") {
+    const rentalTypeRegex = {
+      $regex: `^${escapeRegex(rentalType)}$`,
       $options: "i",
     };
+
+    if (rentalType.toLowerCase() === "daily") {
+      conditions.push({
+        $or: [
+          { rentalType: rentalTypeRegex },
+          { rentalType: { $exists: false } },
+          { rentalType: null },
+          { rentalType: "" },
+        ],
+      });
+    } else {
+      conditions.push({ rentalType: rentalTypeRegex });
+    }
   }
+
+  // Filter by price range
+  const priceQuery = {};
+  if (typeof minPrice === "number") priceQuery.$gte = minPrice;
+  if (typeof maxPrice === "number") priceQuery.$lte = maxPrice;
+  if (Object.keys(priceQuery).length > 0) {
+    conditions.push({ price: priceQuery });
+  }
+
+  const query =
+    conditions.length === 0
+      ? {}
+      : conditions.length === 1
+        ? conditions[0]
+        : { $and: conditions };
 
   // Set sorting option
   let sortOption = { createdAt: -1 };
@@ -64,6 +128,10 @@ const buildEquipmentQueryAndSort = ({
       sortOption = { price: -1 };
       break;
 
+    case "name-asc":
+      sortOption = { name: 1 };
+      break;
+
     default:
       sortOption = { createdAt: -1 };
   }
@@ -71,23 +139,44 @@ const buildEquipmentQueryAndSort = ({
   return { query, sortOption };
 };
 
-// Get all equipment with search, filters, and sorting
-export const getAllEquipmentCollection = async (
+// Get public (approved) equipment with search, filters, sorting, and
+// optional pagination. Without a limit, all matching items are returned
+// so existing clients keep working.
+export const getAllEquipmentCollection = async ({
   search = "",
   category = "all",
   availability = "all",
+  rentalType = "all",
+  minPrice = null,
+  maxPrice = null,
   sort = "newest",
-) => {
+  limit = null,
+  page = 1,
+} = {}) => {
   const equipmentCollection = getOwnerEquipmentCollection();
 
   const { query, sortOption } = buildEquipmentQueryAndSort({
+    baseQuery: approvedEquipmentQuery,
     search,
     category,
     availability,
+    rentalType,
+    minPrice,
+    maxPrice,
     sort,
   });
 
-  return await equipmentCollection.find(query).sort(sortOption).toArray();
+  const total = await equipmentCollection.countDocuments(query);
+
+  let cursor = equipmentCollection.find(query).sort(sortOption);
+
+  if (limit) {
+    cursor = cursor.skip((page - 1) * limit).limit(limit);
+  }
+
+  const equipment = await cursor.toArray();
+
+  return { equipment, total, page: limit ? page : 1, limit: limit || total };
 };
 
 // Get all equipment posted by a specific owner
@@ -119,12 +208,13 @@ export const isValidEquipmentId = (equipmentId) => {
   );
 };
 
-// Get a single public equipment item by id
+// Get a single public (approved or legacy) equipment item by id
 export const getPublicEquipmentById = async (equipmentId) => {
   const equipmentCollection = getOwnerEquipmentCollection();
 
   return await equipmentCollection.findOne({
     _id: new ObjectId(equipmentId),
+    ...approvedEquipmentQuery,
   });
 };
 

@@ -73,15 +73,46 @@ const verifyToken = async (req, res, next) => {
   }
 };
 
-export const requireOwner = (req, res, next) => {
-  if (req.user?.role !== "owner") {
+// Role middlewares. Use them after verifyToken, which sets req.user.role
+// from the signed token. "Renter" is the customer role in this project.
+const requireRole = (role, message) => (req, res, next) => {
+  if (req.user?.role !== role) {
     return res.status(403).json({
       success: false,
-      message: "Only equipment owners can do this.",
+      message,
     });
   }
 
   next();
 };
+
+export const verifyRenter = (req, res, next) => {
+  if (req.user?.role !== "customer") {
+    const message =
+      req.user?.role === "admin"
+        ? "Admins cannot book or rent equipment."
+        : "Owners cannot book or rent equipment.";
+
+    return res.status(403).json({
+      success: false,
+      message,
+    });
+  }
+
+  next();
+};
+
+export const verifyOwner = requireRole(
+  "owner",
+  "Only equipment owners can do this."
+);
+
+// Kept for compatibility with the existing owner routes.
+export const requireOwner = verifyOwner;
+
+export const verifyAdmin = requireRole(
+  "admin",
+  "Only admins can do this."
+);
 
 export default verifyToken;

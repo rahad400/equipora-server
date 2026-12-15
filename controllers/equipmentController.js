@@ -6,6 +6,10 @@ import {
   isValidEquipmentId,
 } from "../models/owner/equipmentModel.js";
 import { getRentalType } from "../utils/rentalPricing.js";
+import {
+  cleanQueryNumber,
+  cleanQueryString,
+} from "../utils/queryHelpers.js";
 
 const hideOwnerId = (item) => {
   const publicItem = { ...item };
@@ -49,27 +53,46 @@ const toPublicEquipmentDetails = async (equipment) => {
 
 export const getAllEquipment = async (req, res) => {
   try {
-    const {
-      search = "",
-      category = "all",
-      availability = "all",
-      sort = "newest",
-    } = req.query;
+    // Sanitize every query param to a plain string/number so values like
+    // ?category[$ne]=x can never inject MongoDB operators.
+    const search = cleanQueryString(req.query.search);
+    const category = cleanQueryString(req.query.category) || "all";
+    const availability = cleanQueryString(req.query.availability) || "all";
+    const rentalType = cleanQueryString(req.query.rentalType) || "all";
+    const sort = cleanQueryString(req.query.sort) || "newest";
+    const minPrice = cleanQueryNumber(req.query.minPrice);
+    const maxPrice = cleanQueryNumber(req.query.maxPrice);
 
-    const equipment = await getAllEquipmentCollection(
+    // Pagination is opt-in: without a limit all matches are returned
+    // (existing clients rely on this). Limit is capped at 100.
+    const rawLimit = cleanQueryNumber(req.query.limit);
+    const limit =
+      rawLimit && rawLimit >= 1 ? Math.min(Math.floor(rawLimit), 100) : null;
+    const rawPage = cleanQueryNumber(req.query.page);
+    const page = rawPage && rawPage >= 1 ? Math.floor(rawPage) : 1;
+
+    const result = await getAllEquipmentCollection({
       search,
       category,
       availability,
+      rentalType,
+      minPrice,
+      maxPrice,
       sort,
-    );
+      limit,
+      page,
+    });
 
     res.status(200).json({
       success: true,
       message: "Equipment fetched successfully",
-      data: equipment.map((item) => ({
+      data: result.equipment.map((item) => ({
         ...hideOwnerId(item),
         rentalType: getRentalType(item.rentalType),
       })),
+      total: result.total,
+      page: result.page,
+      limit: result.limit,
     });
   } catch (error) {
     console.error("Error fetching equipment:", error);
