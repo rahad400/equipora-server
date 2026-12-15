@@ -37,7 +37,14 @@ export const connectToMongoDB = async () => {
   if (!connectionPromise) {
     connectionPromise = (async () => {
       const mongoUri = getMongoConnectionUri();
-      client = new MongoClient(mongoUri);
+      // Small pool: every Vercel instance opens its own pool, and a big
+      // default pool can exhaust Atlas connections.
+      client = new MongoClient(mongoUri, {
+        serverSelectionTimeoutMS: 10000,
+        maxPoolSize: 5,
+        minPoolSize: 0,
+        maxIdleTimeMS: 10000,
+      });
 
       await client.connect();
       database = client.db(process.env.MONGODB_DB_NAME || "equipora");
