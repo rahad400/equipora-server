@@ -36,12 +36,17 @@ export const getStripeCurrency = () =>
   (process.env.STRIPE_CURRENCY?.trim() || "usd").toLowerCase();
 
 // Create a Stripe Checkout Session for one booking and return its URL.
-export const createCheckoutSession = async (booking) => {
+export const createCheckoutSession = async (booking, customerEmail = "") => {
   const stripe = getStripe();
   const clientUrl = getClientUrl();
 
+  const email = customerEmail || booking.customerEmail || "";
+
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
+    // Pre-fill the email on Stripe's checkout page so the customer
+    // does not have to type it again.
+    ...(email ? { customer_email: email } : {}),
     client_reference_id: String(booking._id),
     metadata: {
       bookingId: String(booking._id),

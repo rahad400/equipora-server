@@ -60,6 +60,7 @@ const verifyToken = async (req, res, next) => {
     req.user = {
       id: payload.sub,
       role,
+      email: typeof payload.email === "string" ? payload.email : "",
     };
 
     next();

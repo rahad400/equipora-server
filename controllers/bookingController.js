@@ -191,6 +191,7 @@ export const createBooking = async (req, res) => {
       equipmentId,
       equipmentName: equipment.name,
       customerId: req.user.id,
+      customerEmail: req.user.email || "",
       ownerId: equipment.ownerId,
       customerName,
       phoneNumber,
@@ -225,7 +226,7 @@ export const createBooking = async (req, res) => {
     }
 
     try {
-      const session = await createCheckoutSession(booking);
+      const session = await createCheckoutSession(booking, req.user.email);
 
       return res.status(201).json({
         success: true,
@@ -346,7 +347,7 @@ export const createBookingCheckout = async (req, res) => {
       });
     }
 
-    const session = await createCheckoutSession(booking);
+    const session = await createCheckoutSession(booking, req.user.email);
 
     return res.status(200).json({
       success: true,
