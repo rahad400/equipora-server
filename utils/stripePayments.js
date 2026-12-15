@@ -44,6 +44,9 @@ export const createCheckoutSession = async (booking, customerEmail = "") => {
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
+    // Keep the checkout in USD instead of Stripe auto-converting
+    // the amount to the customer's local currency.
+    adaptive_pricing: { enabled: false },
     // Pre-fill the email on Stripe's checkout page so the customer
     // does not have to type it again.
     ...(email ? { customer_email: email } : {}),
