@@ -50,7 +50,7 @@ Copy `.env.example` to `.env` and fill in your own values (never commit `.env`):
 | `STRIPE_SECRET_KEY` | Stripe secret key (without it, checkout is disabled but bookings still save) |
 | `STRIPE_WEBHOOK_SECRET` | Optional; enables `POST /payments/webhook` |
 | `CLIENT_URL` | Frontend URL for Stripe success/cancel redirects (falls back to `BETTER_AUTH_URL`) |
-| `STRIPE_CURRENCY` | Charge currency (default `bdt`) |
+| `STRIPE_CURRENCY` | Charge currency (default `usd`) |
 
 ## Run locally
 

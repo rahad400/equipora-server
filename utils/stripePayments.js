@@ -33,7 +33,7 @@ const getClientUrl = () => {
 };
 
 export const getStripeCurrency = () =>
-  (process.env.STRIPE_CURRENCY?.trim() || "bdt").toLowerCase();
+  (process.env.STRIPE_CURRENCY?.trim() || "usd").toLowerCase();
 
 // Create a Stripe Checkout Session for one booking and return its URL.
 export const createCheckoutSession = async (booking) => {
