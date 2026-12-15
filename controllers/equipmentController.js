@@ -17,6 +17,55 @@ const hideOwnerId = (item) => {
   return publicItem;
 };
 
+
+// Today's date in Bangladesh as YYYY-MM-DD, matching booking dates.
+const getTodayDate = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(
+    new Date()
+  );
+
+// Quantity shown to customers is what is free right now: total stock
+// minus paid bookings that cover today. After a payment the quantity
+// goes down, and after the rental end date it comes back up.
+const getBookedQuantityToday = async (equipmentIds) => {
+  const today = getTodayDate();
+  const db = getDatabase();
+  const bookings = await db
+    .collection("bookings")
+    .find({
+      equipmentId: { $in: equipmentIds },
+      paymentStatus: "paid",
+      startDate: { $lte: today },
+      endDate: { $gte: today },
+    })
+    .toArray();
+
+  const bookedByEquipment = new Map();
+  for (const booking of bookings) {
+    const quantity = Number(booking.quantity);
+    if (Number.isInteger(quantity) && quantity > 0) {
+      bookedByEquipment.set(
+        booking.equipmentId,
+        (bookedByEquipment.get(booking.equipmentId) || 0) + quantity
+      );
+    }
+  }
+  return bookedByEquipment;
+};
+
+const withAvailableQuantity = (item, bookedQuantity) => {
+  const totalQuantity = Number(item.quantity) || 0;
+  const availableQuantity = Math.max(0, totalQuantity - bookedQuantity);
+  return {
+    ...item,
+    totalQuantity,
+    availableQuantity,
+    quantity: availableQuantity,
+    availability:
+      availableQuantity > 0 ? item.availability : "unavailable",
+  };
+};
+
 const getOwnerPublicProfile = async (ownerId) => {
   if (!ownerId) {
     return {
@@ -42,7 +91,13 @@ const getOwnerPublicProfile = async (ownerId) => {
 
 const toPublicEquipmentDetails = async (equipment) => {
   const owner = await getOwnerPublicProfile(equipment.ownerId);
-  const publicEquipment = hideOwnerId(equipment);
+  const bookedByEquipment = await getBookedQuantityToday([
+    String(equipment._id),
+  ]);
+  const publicEquipment = withAvailableQuantity(
+    hideOwnerId(equipment),
+    bookedByEquipment.get(String(equipment._id)) || 0
+  );
 
   return {
     ...publicEquipment,
@@ -83,11 +138,18 @@ export const getAllEquipment = async (req, res) => {
       page,
     });
 
+    const bookedByEquipment = await getBookedQuantityToday(
+      result.equipment.map((item) => String(item._id))
+    );
+
     res.status(200).json({
       success: true,
       message: "Equipment fetched successfully",
       data: result.equipment.map((item) => ({
-        ...hideOwnerId(item),
+        ...withAvailableQuantity(
+          hideOwnerId(item),
+          bookedByEquipment.get(String(item._id)) || 0
+        ),
         rentalType: getRentalType(item.rentalType),
       })),
       total: result.total,
