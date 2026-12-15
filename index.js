@@ -10,6 +10,7 @@ import ownerRoutes from "./routers/ownerRoutes.js";
 import bookingRoutes from "./routers/bookingRoutes.js";
 import favoriteRoutes from "./routers/favoriteRoutes.js";
 import adminRoutes from "./routers/adminRoutes.js";
+import contactRoutes from "./routers/contactRoutes.js";
 import { stripeWebhook } from "./controllers/paymentController.js";
 
 const app = express();
@@ -122,7 +123,7 @@ async function ensureDatabaseConnection(req, res, next) {
 
 // Only API routes need the database; health and unknown routes do not.
 app.use(
-  ["/equipment", "/owner", "/bookings", "/favorites", "/admin"],
+  ["/equipment", "/owner", "/bookings", "/favorites", "/admin", "/contact"],
   ensureDatabaseConnection
 );
 
@@ -143,6 +144,9 @@ app.use("/favorites", favoriteRoutes);
 
 // Admin routes
 app.use("/admin", adminRoutes);
+
+// Public contact form
+app.use("/contact", contactRoutes);
 
 // 404 handler for unknown routes
 app.use((req, res) => {
