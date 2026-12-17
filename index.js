@@ -57,9 +57,10 @@ const getAllowedOrigins = () => {
     origins.add(process.env.CLIENT_URL.trim().replace(/\/$/, ""));
   }
 
-  if (process.env.NODE_ENV !== "production") {
-    origins.add("http://localhost:3000");
-  }
+  // Always allow local development, even when the frontend runs on
+  // localhost but talks to the deployed production server.
+  origins.add("http://localhost:3000");
+  origins.add("http://127.0.0.1:3000");
 
   return Array.from(origins);
 };
